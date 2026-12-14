@@ -5,11 +5,21 @@
 // up to the notation, follow the first lines of its main.typ.
 // Sources of the content: the code of pull request 1021 of zcash/halo2 at commit 7a4b076f
 // (2026-12-13), module halo2_proofs/src/plonk/hinoki, and its writeups writeups/Hinoki.pdf and
-// writeups/PIOP.md at the same commit; the Recovery profile of pull request 605 of zcash/orchard
-// at commit 084b825. The parameters of Section 5 (list sizes, queries, DEEP samples, bits of
-// work, the count of 1,136 disclosed linear functions) were recomputed from the formulas of
-// pcs/beep/mod.rs for that profile. The times and the proof size are the ones that the authors
-// report in Hinoki.pdf, which were measured on Halo 2 commit 0af33e3f and Orchard commit 9d2d658f.
+// writeups/PIOP.md at the same commit; the Recovery circuit and its profile of pull request 605 of
+// zcash/orchard at commit 084b825, which uses Halo 2 at commit 15b69a68 (the same prover and
+// verifier modules as 7a4b076f; only the compilation of circuits differs).
+// Section 5: the list sizes, queries, DEEP samples, bits of work and the count of 1,136 disclosed
+// linear functions were recomputed from the formulas of pcs/beep/mod.rs for that profile. The
+// other parameters (Table 1) were printed on 2026-12-14 by a build of these two commits with
+// counters added at key generation. The variants of the arithmetization of the hashes (BLAKE2b
+// in the gates of the Halo 2 circuit; no addition, or every addition of three words, as an
+// equation) were measured with modified builds, one thread, 6 or 7 proofs each.
+// Section 6: the times of Table 2 were measured on 2026-12-14 on an Apple M5 Pro with the
+// unmodified benchmark (cargo bench --bench recovery, RAYON_NUM_THREADS = 1 and 10, three
+// processes of 10 proofs after a warm-up proof); the rows of the steps are from separate runs
+// with HALO2_FULL_BITZ_TRACE and HALO2_BITZ_OPENING_TIMINGS set. The times and the proof size
+// attributed to the authors are the ones of Hinoki.pdf, measured on Halo 2 commit 0af33e3f and
+// Orchard commit 9d2d658f.
 // Build: tinymist compile main.typ main.pdf   (or: typst compile main.typ)
 // After adding an entry to bibliography.bib: python3 scripts/bib_labels.py
 
@@ -37,8 +47,8 @@
 
 #let show-comments = if submission-mode {false} else {true}
 #let show-ai-edits = if submission-mode {false} else {true}   // set to false to remove the colors
-// The text of the first version is black. The first round of changes uses #aiedit (maroon, as in the BEEP paper);
-// each later round gets its own macro and color, and an entry in the box after the abstract.
+// The text of the first version is black. The second round (2026-12-14: Sections 5 and 6) uses #aiedit (maroon,
+// as in the BEEP paper); each later round gets its own macro and color, and an entry in the box after the abstract.
 #let aiedit(body) = if show-ai-edits { text(fill: maroon, body) } else { body }
 #let comment(author, color) = body => if show-comments {
   text(fill: color)[*\[#author:* #body*\]*]
@@ -64,7 +74,7 @@
 
 // Abstract
 #abstract[
-  Hinoki @hinoki is a hash-based proof system for Halo 2 circuits over the Pallas base field, built on BitZ @bitz and BEEP @BEEP. We define the relation that it proves, which has polynomial equations modulo a 255-bit prime and gates over $FF_2$ on a committed vector of bits. Then we describe its protocol as a chain of reductions between claims on these bits.
+  Hinoki @hinoki is a hash-based proof system for Halo 2 circuits over the Pallas base field, built on BitZ @bitz and BEEP @BEEP. We define the relation that it proves, which has polynomial equations modulo a 255-bit prime and gates over $FF_2$ on a committed vector of bits. Then we describe its protocol as a chain of reductions between claims on these bits. #aiedit[We also give its parameters and our measurements for the Recovery circuit of Zcash.]
 ]
 
 // Box of the draft mode (a legend of the colors of the AI edits). It is not shown in submission mode.
@@ -72,7 +82,7 @@
 #if show-ai-edits or show-comments [
   #block(width: 100%, breakable: false, stroke: 0.5pt + luma(140), radius: 2pt, inset: (x: 8pt, y: 5pt))[
     #set text(size: 8pt)
-    *Colors in this draft.* An AI model wrote this note, at the author's request, from the code and the writeups of @hinoki. Text in black is the text of this first version. Later AI edits will be shown in one color per round of revision, each with an entry in this box, and removed text will not be shown. #text(fill: linkcolor)[Teal text] marks links. The colors and this box disappear when `submission-mode` is set to `true` in the source.
+    *Colors in this draft.* An AI model wrote this note, at the author's request, from the code and the writeups of @hinoki. Text in black is the first version. #aiedit[Maroon text] is the second round (December 14): the parameters and the paragraphs on the hashes (Section @s:instance), our measurements (Section @s:numbers), and the sentences that point to them. Sentences of the first version that were moved to Section @s:instance unchanged stay black. Later rounds will get one color each, with an entry here. Removed text is not shown. #text(fill: linkcolor)[Teal text] marks links. The colors and this box disappear when `submission-mode` is set to `true` in the source.
   ]
 ]
 
@@ -80,7 +90,7 @@
 
 Hinoki @hinoki is a hash-based prover backend for Halo 2, proposed as part of the effort to make the shielded protocol of Zcash post-quantum. Its circuits are defined over the Pallas base field $FF_p$, where $p$ is a 255-bit prime, and they involve hash functions, which are natively defined over bits. Hinoki follows the BitZ approach @bitz, i.e. the prover commits to the witness as a vector of bits, and all the constraints are proved on these bits.
 
-We describe the protocol of commit `7a4b076` of @hinoki (December 13, 2026), from its source code and its two writeups, and we give no completeness or soundness proofs. As of that commit, Hinoki has no soundness or zero-knowledge analysis of the whole protocol, see Section @s:numbers.
+We describe the protocol of commit `7a4b076` of @hinoki (December 13, 2026), from its source code and its two writeups, and we give no completeness or soundness proofs. As of that commit, Hinoki has no soundness or zero-knowledge analysis of the whole protocol, see Section @s:numbers. #aiedit[In Sections @s:instance and @s:numbers we give its parameters and our measurements for its benchmark, the Recovery circuit of Zcash.]
 
 = What Hinoki proves <s:relation>
 
@@ -107,7 +117,7 @@ We describe the protocol of commit `7a4b076` of @hinoki (December 13, 2026), fro
   where $vb(x) in FF_p^S$ is the vector of the values of the slots $(o_s, w_s)$, for $s in [S]$, seen in $FF_p$. We call the three types of constraints #emph[equations], #emph[gates] and #emph[bit equalities].
 ]<d:relation>
 
-#paragraph[From a Halo 2 circuit to the relation.] At key generation, Hinoki compiles a Halo 2 circuit over $FF_p$ into parameters of $RHin$, where $vb(y)$ are the cells of the instance columns. Each gate of the circuit, specialized at each row, gives an equation. Copy constraints are resolved by storing the copied cells in the same slot, range checks are discharged by the widths of the slots (they are "free", as in BitZ), and lookups into the table of Sinsemilla become equations with products of three factors. Hash functions (BLAKE2b and BLAKE3 in @hinoki) are given directly as gates, where XORs and rotations are "free" since $lambda_h, alpha_h, alpha'_h$ are affine, and the bit equalities tie their bits with the bits of the slots.
+#paragraph[From a Halo 2 circuit to the relation.] At key generation, Hinoki compiles a Halo 2 circuit over $FF_p$ into parameters of $RHin$, where $vb(y)$ are the cells of the instance columns. Each gate of the circuit, specialized at each row, gives an equation. Copy constraints are resolved by storing the copied cells in the same slot, range checks are discharged by the widths of the slots (they are "free", as in BitZ), and lookups into the table of Sinsemilla become equations with products of three factors. Hash functions (BLAKE2b and BLAKE3 in @hinoki) are given directly as gates, where XORs and rotations are "free" since $lambda_h, alpha_h, alpha'_h$ are affine, and the bit equalities tie their bits with the bits of the slots. #aiedit[Some of the additions of words of these hashes are equations on slots instead, see Section @s:instance.]
 
 = The protocol <s:protocol>
 
@@ -162,7 +172,7 @@ In it, the interleaved codewords of $f_0$ are folded into one, the prover commit
 
 Hinoki aims at zero knowledge. For this purpose, each message that depends on $vb(b)$ is masked with a #emph[pad], i.e. a random value that the prover commits to in Step 1, together with $vb(b)$. The claims of Section @s:protocol become linear in $vb(b)$ and in the pads, and all of them are opened in Step 7.
 
-#paragraph[Field elements.] A field element $a$ sent by the prover (a coefficient of a sumcheck polynomial, a claimed value) is replaced by $a + P$, for a pad $P$ from the same field, and the checks of the verifier that are linear in the messages become linear claims on pads. The last check of each sumcheck and of each layer of GKR involves a product of claimed values. These products are handled with committed multiplication triples @Bea91, each checked by "sacrificing" a second triple @DPSZ12.
+#paragraph[Field elements.] A field element $a$ sent by the prover (a coefficient of a sumcheck polynomial, a claimed value) is replaced by $a + P$, for a pad $P$ from the same field, and the checks of the verifier that are linear in the messages become linear claims on pads. The last check of each sumcheck and of each layer of GKR involves a product of claimed values. These products are handled with committed multiplication triples @Bea91, each checked#aiedit[, alone or in a batch,] by "sacrificing" a second triple @DPSZ12.
 
 #paragraph[Integers.] The integers $L_k$ of Step 3 and $mu_(j,k)$ of Step 4 are replaced by $tilde(L)_k := L_k ⊕ P_k$ and $tilde(mu)_(j,k) := mu_(j,k) ⊕ P_(j,k)$, where ⊕ is the bitwise XOR and each pad is a committed integer with as many bits as the range of the integer that it masks. The range checks are done on the masked integers. For bits $x, x'$ we have $x ⊕ x' = x + x' - 2 dot x dot x'$. Hence, writing $P_(j,k,i)$ for the $i$-th bit of $P_(j,k)$, and $sigma_i := 1$ if the $i$-th bit of $tilde(mu)_(j,k)$ is zero and $sigma_i := -1$ otherwise, we have
 $
@@ -182,11 +192,108 @@ For $m = p$ they have about $280$ bits. In this case, after the prover sends the
 
 #paragraph[The opening.] In Step 6, each $V_k$ is replaced by $V_k + Y_k^2 + Y_k$ for a pad $Y_k in comfield$, which does not change its trace, and the terms $Y_k^2$ are then removed from @e:packed_claim as in @tracepacking. The leaves of the Merkle trees are salted. Finally, the committed vector is not $vb(M)$ itself, where $vb(M)$ now includes the pads. It starts with $2048$ random elements $R_0, dots, R_2047 in comfield$, and each $M_i$ is stored as $M_i + nu_i dot R_(theta(i))$, where $nu_i ≠ 0$ and $theta(i)$ are derived from a seed that the prover sends (the #emph[compact mask] of @hinoki).
 
-= Parameters, costs and status <s:numbers>
+= #aiedit[The instantiation] <s:instance>
 
-The benchmark of @hinoki is the Recovery circuit of Zcash. For it, $n = 22$, $rho = 16$ and $kappa = 6$, pads included. The slots lie in the first $44$ of the $64$ columns, and Steps 3 and 4 are run on these columns only. The code $cal(C)_0$ has $16$ interleaved codewords of a Reed-Solomon code of dimension $2^11$ and length $2^17$, and $cal(C)_1$ has $8$ of dimension $2^8$ and length $2^16$. The proximity parameters are $1 - 2^(-3) - 2^(-14)$ and $1 - 2^(-4) - 2^(-10)$, i.e. within the Johnson bound, with lists of at most $4780$ and $430$ codewords.
+The benchmark of @hinoki is the Recovery circuit of Zcash. #aiedit[In it, the prover shows knowledge of the spending key of two notes of the note commitment tree, and commits to two new notes. For this, the circuit calls BLAKE2b $12$ times ($16$ compressions), checks two Merkle paths of depth $32$ built with BLAKE3 ($66$ compressions), and computes Sinsemilla hashes and operations on the Pallas curve.]
 
-The verifier makes $37$ and $28$ queries, with $5$ or $6$ DEEP samples per fold, and in total the opening discloses $1136$ linear functions of the committed vector. The prover does up to $18$ bits of proof of work per challenge. We computed the list sizes and the numbers of this paragraph with the formulas in the code of @hinoki. According to @hinoki, with this work each round aims at an error of about $2^(-128)$.
+#aiedit[@tab:params shows the parameters of Hinoki for this circuit. We obtained them by compiling it with the code of @hinoki, to which we added counters#footnote[#aiedit[Pull request 605 of `zcash/orchard` at commit `084b825`, with Halo 2 at `15b69a6` (the prover and verifier of `7a4b076`).]].]
+
+#figure(
+  aiedit({
+    set text(size: 9.5pt, hyphenate: false)
+    set par(justify: false)
+    let thickrule = table.hline(stroke: 0.8pt)
+    let thinrule = table.hline(stroke: 0.5pt)
+    let sub(body) = pad(left: 1em, body)
+    table(
+      columns: (auto, auto, auto, auto),
+      column-gutter: (0.9em, 2.4em, 0.9em),
+      stroke: none,
+      align: (left + horizon, right + horizon, left + horizon, right + horizon),
+      inset: (x: 0pt, y: 2.4pt),
+      thickrule,
+      table.cell(colspan: 2)[The relation], table.cell(colspan: 2)[The protocol],
+      thinrule,
+      [bits of the witness], [$3 thin 702 thin 958$], [$n$, $rho$, $kappa$], [$22$, $16$, $6$],
+      [slots, $S$], [$95 thin 576$], [columns with slots], [$44$ of $64$],
+      sub[of $254$ or $255$ bits], [$9084$], [$D$, limbs, sums $L_k$], [$2^20$, $13$, $25$],
+      sub[of $32$ or $64$ bits], [$11 thin 405$], [$B$], [$2^58$],
+      sub[of one bit], [$67 thin 137$], [sumcheck rounds, Steps 2, 3, 5, 6], [$15$, $22$, $20$, $22$],
+      [equations, $J$], [$26 thin 696$], [integers $mu_(j,k)$], [$88$, of $80$ bits],
+      sub[linear], [$8518$], [congruences], [$5$],
+      [products of $2$ and $3$ factors], [$28 thin 005$, $10 thin 764$], [layers of GKR], [$17$],
+      [products of $4$ and $5$ factors], [$3104$, $1048$], [pads from $FF_p$], [$143$],
+      [lookups of Sinsemilla], [$487$], [pads from $FF_(q^2)$], [$44$],
+      [gates, $G$], [$1 thin 049 thin 872$], [integer pads], [$119$],
+      sub[with a product], [$777 thin 994$], [pads from $comfield$], [$867$],
+      [bit equalities, $|E|$], [$16 thin 636$], [random elements $R_l$], [$2048$],
+      [cells of the instance, $I$], [$9$], [committed elements from $comfield$], [$32 thin 279$ of $2^15$],
+      thickrule,
+    )
+  }),
+  caption: aiedit[The parameters of Hinoki for the Recovery circuit, in the notation of @d:relation and of Sections @s:protocol and @s:masks.],
+) <tab:params>
+
+#paragraph[#aiedit[The relation.]] #aiedit[The witness has about $3.7$ million bits, and $2.9$ million of them are in slots. Among these, $80%$ are in the slots of $254$ or $255$ bits, which hold elements from $FF_p$. Of the $J = 26696$ equations, $8518$ are linear. The others are $7951$ equations with products of up to $5$ factors, $9253$ products of two bits, and two equations for each lookup.]
+
+#aiedit[Together with the pads and the masks of Section @s:masks, the witness takes $32279$ elements from $comfield$. Hence $n = 22$, with room for only $489$ more elements.]
+
+#paragraph[#aiedit[The hashes are arithmetized over $ZZ$ and $FF_2$.]] #aiedit[BLAKE2b and BLAKE3 consist of XORs, rotations and additions modulo $2^w$ of words of $w$ bits, with $w = 64$ and $w = 32$ respectively. As with SHA-256 in BitZ @bitz, these hashes are not arithmetized over $FF_p$, but over $FF_2$ and $ZZ$, on the same committed bits. XORs and rotations are affine over $FF_2$, and thus "free" (Section @s:relation). An addition modulo $2^w$ of three words $a, a', a''$ is either the equation $a + a' + a'' = c + 2^w dot e$ on slots, where $e$ has two bits, or about $2 dot w$ gates with a product, which compute its carries. The equation holds in $FF_p$ if and only if it holds in $ZZ$, as its terms are small.]
+
+#aiedit[This keeps the witness small, and with it the proof. For example, the code of the circuit has a variant where BLAKE2b is arithmetized over $FF_p$, in the gates of the Halo 2 circuit. Its witness has $4.55$ million bits, so that $n = 23$. On the machine of Section @s:numbers we get proofs of about $71$ kB instead of $63$ kB, and proving and verifying take about $2.6$ and $3$ times longer.]
+
+#aiedit[The number of additions that are equations is chosen with the same aim. In the benchmark, $5300$ of the $9216$ additions of three words are equations, and the rest of additions are gates. If we make all the $9216$ equations, the committed vector has $21$ elements more than $2^15$, so that $n = 23$ and the proofs have about $70$ kB. If we make none, the proofs have the same size as with $5300$. However, there are then $1.18$ million gates with a product instead of $0.78$ million, and verifying takes $67$ ms instead of $59$ ms.]
+
+#paragraph[#aiedit[Steps 2 to 6.]] #aiedit[For this circuit,] $n = 22$, $rho = 16$ and $kappa = 6$, pads included. The slots lie in the first $44$ of the $64$ columns, and Steps 3 and 4 are run on these columns only. #aiedit[The other columns hold the pads, and the bits of the hashes that are in no slot, which are only involved from Step 5 on.]
+
+#aiedit[In Step 3, the slots have $222961$ limbs in total, and each $L_k$ is a sum of at most this many products of two limbs, which gives the bound $B = 2^58$. In Step 4 there are $2 dot 44 = 88$ integers $mu_(j,k)$, of $64 + rho = 80$ bits. With the pad bits of @e:xor_mask, each product in @e:exponent has $2^16 + 80$ factors, and the GKR protocol has $17$ layers. The quotients $Q$ of the five congruences have at most $24$ bits.]
+
+#aiedit[The prover does $10$ bits of proof of work before each challenge of the sumchecks of Steps 2 and 3, and $ceil(log(3 dot k))$ bits before each group of $k$ challenges of Steps 4 to 6.]
+
+#paragraph[#aiedit[Step 7.]] The code $cal(C)_0$ has $16$ interleaved codewords of a Reed-Solomon code of dimension $2^11$ and length $2^17$, and $cal(C)_1$ has $8$ of dimension $2^8$ and length $2^16$. The proximity parameters are $1 - 2^(-3) - 2^(-14)$ and $1 - 2^(-4) - 2^(-10)$, i.e. within the Johnson bound, with lists of at most $4780$ and $430$ codewords.
+
+The verifier makes $37$ and $28$ queries, with $5$ or $6$ DEEP samples per fold, and in total the opening discloses $1136$ linear functions of the committed vector. #aiedit[Key generation requires this number to be at most $2048$, the number of random elements $R_l$.] The prover does up to $18$ bits of proof of work per challenge. We computed the list sizes and the numbers of this paragraph with the formulas in the code of @hinoki. According to @hinoki, with this work each round aims at an error of about $2^(-128)$.
+
+= #aiedit[Measurements and status] <s:numbers>
+
+#aiedit[We ran the benchmark of @hinoki on a MacBook Pro with an Apple M5 Pro ($18$ cores) and $24$ GB, with $1$ and $10$ threads. @tab:times shows medians over $30$ proofs (three processes, one warm-up proof each).]
+
+#figure(
+  placement: auto,
+  aiedit({
+    set text(size: 9.5pt, hyphenate: false)
+    set par(justify: false)
+    let thickrule = table.hline(stroke: 0.8pt)
+    let thinrule = table.hline(stroke: 0.5pt)
+    table(
+      columns: (auto, auto, auto),
+      column-gutter: 2em,
+      stroke: none,
+      align: (left + horizon, right + horizon, right + horizon),
+      inset: (x: 0pt, y: 2.4pt),
+      thickrule,
+      [], [$1$ thread], [$10$ threads],
+      thinrule,
+      [Synthesis of the Halo 2 circuit], [$14.9$], [$15.0$],
+      [Bits of the witness and packing], [$28.0$], [$27.9$],
+      [Step 1], [$40.8$], [$8.5$],
+      [Step 2], [$19.5$], [$22.2$],
+      [Step 3], [$26.9$], [$10.8$],
+      [Step 4], [$44.0$], [$20.5$],
+      [Steps 5 and 6], [$52.5$], [$46.0$],
+      [Step 7], [$39.2$], [$29.7$],
+      thinrule,
+      [Proving, in total], [$269.0$], [$183.1$],
+      [Verifying, with decoding], [$59.1$], [$58.8$],
+      thickrule,
+    )
+  }),
+  caption: aiedit[Times in ms for the Recovery circuit, medians over $30$ proofs. The rows of the steps are from separate runs with the timers of the code enabled, and "Steps 5 and 6" is the rest of the opening.],
+) <tab:times>
+
+#aiedit[With one thread we measure $269$ ms for proving, and with $10$ threads $183$ ms, where the gain comes mainly from Steps 1, 3 and 4. Verifying takes $59$ ms in both cases. About $20$ ms of Step 7 are proof of work. Because of this its time varies, between $25$ and $59$ ms with one thread.]
+
+#aiedit[The proofs have between $61774$ and $63694$ bytes, with median $62990$, since the Merkle proofs of the queried positions vary in size. About $42.6$ kB of them are Step 7, $11.3$ kB are the integers and the GKR protocol of Step 4, $4.3$ kB are Step 2, $3.6$ kB are Steps 5 and 6, and $1.1$ kB are Step 3. The memory footprint of the process is $524$ MiB while proving ($530$ MiB with $10$ threads), and $483$ MiB of it are in use before the first proof.]
 
 The writeup of @hinoki reports, for another commit and on a MacBook M3 Pro with a single thread, $0.335$ s for proving, $87$ ms for verifying, and proofs of $62894$ bytes. The verifier is not succinct, since computing $vb(W)$, $MLE(vb(K))(vb(r))$, $MLE(vb(z))(vb(r)')$ and $vb(v)$ takes time linear in the size of the circuit.
 
